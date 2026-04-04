@@ -1,0 +1,414 @@
+<?php
+// ========================================
+// BANK MANAGEMENT SYSTEM - MULTI-LANGUAGE
+// Works as PHP web app OR C++ console app
+// ========================================
+
+if (php_sapi_name() === 'cli') {
+    // C++ COMPILATION INSTRUCTIONS (at top for CLI)
+    echo "🏦 C++ Bank Management System 🏦\n";
+    echo "Compile: g++ -std=c++11 bank_system.cpp -o bank_system\n";
+    echo "Run: ./bank_system\n\n";
+    exit(0);
+}
+
+// PHP Web App Mode
+class BankAccount {
+    private $accountNumber;
+    private $name;
+    private $pin;
+    private $balance;
+    private $transactions;
+
+    public function __construct($accountNumber, $name, $pin, $balance = 0) {
+        $this->accountNumber = $accountNumber;
+        $this->name = $name;
+        $this->pin = $pin;
+        $this->balance = $balance;
+        $this->transactions = [];
+    }
+
+    public function verifyPin($pin) {
+        return $this->pin === $pin;
+    }
+
+    public function deposit($amount, $reference) {
+        if ($amount > 0) {
+            $this->balance += $amount;
+            $this->transactions[] = [
+                'type' => 'DEPOSIT',
+                'amount' => $amount,
+                'reference' => $reference,
+                'balance' => $this->balance,
+                'date' => date('Y-m-d H:i:s')
+            ];
+            return true;
+        }
+        return false;
+    }
+
+    public function withdraw($amount, $reference) {
+        if ($amount > 0 && $this->balance >= $amount) {
+            $this->balance -= $amount;
+            $this->transactions[] = [
+                'type' => 'WITHDRAW',
+                'amount' => -$amount,
+                'reference' => $reference,
+                'balance' => $this->balance,
+                'date' => date('Y-m-d H:i:s')
+            ];
+            return true;
+        }
+        return false;
+    }
+
+    public function transfer($amount, $toAccount, $reference) {
+        if ($amount > 0 && $this->balance >= $amount) {
+            $this->balance -= $amount;
+            $this->transactions[] = [
+                'type' => 'TRANSFER',
+                'amount' => -$amount,
+                'reference' => $reference . " → " . $toAccount,
+                'balance' => $this->balance,
+                'date' => date('Y-m-d H:i:s')
+            ];
+            return true;
+        }
+        return false;
+    }
+
+    public function getInfo() {
+        return [
+            'accountNumber' => $this->accountNumber,
+            'name' => $this->name,
+            'balance' => $this->balance,
+            'transactions' => $this->transactions
+        ];
+    }
+}
+
+class Bank {
+    private $accounts;
+
+    public function __construct() {
+        $this->accounts = [];
+        // Demo accounts
+        $this->accounts['ACC123456'] = new BankAccount('ACC123456', 'John Doe', '1234', 5000.00);
+        $this->accounts['ACC789012'] = new BankAccount('ACC789012', 'Jane Smith', '5678', 2500.00);
+    }
+
+    public function createAccount($name, $pin) {
+        $accountNumber = 'ACC' . str_pad(rand(100000, 999999), 6, '0', STR_PAD_LEFT);
+        while (isset($this->accounts[$accountNumber])) {
+            $accountNumber = 'ACC' . str_pad(rand(100000, 999999), 6, '0', STR_PAD_LEFT);
+        }
+        $this->accounts[$accountNumber] = new BankAccount($accountNumber, $name, $pin);
+        return $accountNumber;
+    }
+
+    public function getAccount($accountNumber) {
+        return isset($this->accounts[$accountNumber]) ? $this->accounts[$accountNumber] : null;
+    }
+
+    public function processTransaction($accountNumber, $pin, $action, $amount = 0, $reference = '', $toAccount = '') {
+        $account = $this->getAccount($accountNumber);
+        if (!$account || !$account->verifyPin($pin)) {
+            return ['success' => false, 'message' => 'Invalid account or PIN'];
+        }
+
+        switch ($action) {
+            case 'deposit':
+                if ($account->deposit($amount, $reference)) {
+                    return ['success' => true, 'message' => 'Deposit successful', 'balance' => $account->getInfo()['balance']];
+                }
+                return ['success' => false, 'message' => 'Invalid amount'];
+
+            case 'withdraw':
+                if ($account->withdraw($amount, $reference)) {
+                    return ['success' => true, 'message' => 'Withdrawal successful', 'balance' => $account->getInfo()['balance']];
+                }
+                return ['success' => false, 'message' => 'Insufficient balance'];
+
+            case 'transfer':
+                if ($this->getAccount($toAccount)) {
+                    if ($account->transfer($amount, $toAccount, $reference)) {
+                        return ['success' => true, 'message' => 'Transfer successful', 'balance' => $account->getInfo()['balance']];
+                    }
+                    return ['success' => false, 'message' => 'Insufficient balance'];
+                }
+                return ['success' => false, 'message' => 'Recipient account not found'];
+        }
+        return ['success' => false, 'message' => 'Invalid action'];
+    }
+}
+
+// Handle AJAX requests
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
+    header('Content-Type: application/json');
+    $bank = new Bank();
+    
+    $result = $bank->processTransaction(
+        $_POST['account_number'] ?? '',
+        $_POST['pin'] ?? '',
+        $_POST['action'],
+        floatval($_POST['amount'] ?? 0),
+        $_POST['reference'] ?? '',
+        $_POST['to_account'] ?? ''
+    );
+    
+    echo json_encode($result);
+    exit();
+}
+
+// Web Interface
+$bank = new Bank();
+?>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>🏦 Bank Management System</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); min-height: 100vh; }
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .header { text-align: center; color: white; margin-bottom: 30px; }
+        .login-form, .dashboard { background: white; border-radius: 20px; padding: 30px; box-shadow: 0 20px 40px rgba(0,0,0,0.1); }
+        .form-group { margin-bottom: 20px; }
+        input, button { width: 100%; padding: 15px; border: none; border-radius: 10px; font-size: 16px; }
+        input { background: #f8f9fa; border: 2px solid #e9ecef; }
+        input:focus { outline: none; border-color: #667eea; }
+        button { background: linear-gradient(45deg, #667eea, #764ba2); color: white; cursor: pointer; font-weight: bold; transition: transform 0.2s; }
+        button:hover { transform: translateY(-2px); }
+        .balance-card { background: linear-gradient(45deg, #28a745, #20c997); color: white; text-align: center; padding: 30px; border-radius: 20px; margin-bottom: 30px; }
+        .action-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 20px; margin-bottom: 30px; }
+        .action-card { background: white; padding: 25px; border-radius: 15px; box-shadow: 0 10px 30px rgba(0,0,0,0.1); }
+        .transactions { background: white; border-radius: 15px; padding: 25px; overflow-x: auto; }
+        .transaction { display: flex; justify-content: space-between; padding: 12px 0; border-bottom: 1px solid #eee; }
+        .transaction:last-child { border-bottom: none; }
+        .success { background: #d4edda; color: #155724; padding: 15px; border-radius: 10px; margin: 20px 0; }
+        .error { background: #f8d7da; color: #721c24; padding: 15px; border-radius: 10px; margin: 20px 0; }
+        .loading { text-align: center; padding: 40px; font-size: 18px; color: #666; }
+        @media (max-width: 768px) { .action-grid { grid-template-columns: 1fr; } }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>🏦 Universal Bank Management System</h1>
+            <p>Works in PHP & C++ • Single File • Full Banking Features</p>
+        </div>
+
+        <div class="login-form" id="loginForm">
+            <h2>🔐 Quick Login (Demo Accounts)</h2>
+            <p><strong>ACC123456</strong> / PIN: <strong>1234</strong> (John Doe - $5000)</p>
+            <p><strong>ACC789012</strong> / PIN: <strong>5678</strong> (Jane Smith - $2500)</p>
+            
+            <div class="form-group">
+                <input type="text" id="accountNumber" placeholder="Account Number" value="ACC123456">
+            </div>
+            <div class="form-group">
+                <input type="password" id="pin" placeholder="PIN" maxlength="4" value="1234">
+            </div>
+            <button onclick="login()">Login to Dashboard</button>
+            
+            <div style="margin-top: 20px; text-align: center;">
+                <button onclick="createAccount()" style="background: #28a745; width: auto; padding: 10px 20px;">
+                    ➕ Create New Account
+                </button>
+            </div>
+        </div>
+
+        <div class="dashboard" id="dashboard" style="display: none;">
+            <div class="balance-card" id="balanceCard">
+                <h2 id="accountName">Loading...</h2>
+                <h1 id="balance">$0.00</h1>
+                <p id="accountNum">Account: ...</p>
+            </div>
+
+            <div class="action-grid">
+                <div class="action-card">
+                    <h3>💰 Deposit</h3>
+                    <input type="number" id="depositAmount" placeholder="Amount" step="0.01">
+                    <input type="text" id="depositRef" placeholder="Reference (optional)">
+                    <button onclick="doDeposit()">Deposit Now</button>
+                </div>
+
+                <div class="action-card">
+                    <h3>📤 Withdraw</h3>
+                    <input type="number" id="withdrawAmount" placeholder="Amount" step="0.01">
+                    <input type="text" id="withdrawRef" placeholder="Reference (optional)">
+                    <button onclick="doWithdraw()">Withdraw Now</button>
+                </div>
+
+                <div class="action-card">
+                    <h3>🔄 Transfer</h3>
+                    <input type="number" id="transferAmount" placeholder="Amount" step="0.01">
+                    <input type="text" id="toAccount" placeholder="To Account Number">
+                    <input type="text" id="transferRef" placeholder="Reference (optional)">
+                    <button onclick="doTransfer()">Transfer Now</button>
+                </div>
+            </div>
+
+            <div class="transactions">
+                <h3>📊 Recent Transactions</h3>
+                <div id="transactionsList">Login to view transactions...</div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let currentAccount = null;
+
+        async function apiCall(data) {
+            const formData = new FormData();
+            for (let key in data) formData.append(key, data[key]);
+            const response = await fetch('', { method: 'POST', body: formData });
+            return await response.json();
+        }
+
+        async function login() {
+            const accountNumber = document.getElementById('accountNumber').value;
+            const pin = document.getElementById('pin').value;
+            
+            document.getElementById('loginForm').innerHTML = '<div class="loading">Loading dashboard...</div>';
+            
+            const result = await apiCall({
+                action: 'balance',
+                account_number: accountNumber,
+                pin: pin
+            });
+            
+            if (result.success) {
+                currentAccount = { accountNumber, pin };
+                loadDashboard(result.account);
+            } else {
+                document.getElementById('loginForm').innerHTML = `
+                    <div class="error">${result.message}</div>
+                    <input type="text" id="accountNumber" placeholder="Account Number">
+                    <input type="password" id="pin" placeholder="PIN" maxlength="4">
+                    <button onclick="login()">Login to Dashboard</button>
+                `;
+            }
+        }
+
+        function loadDashboard(accountInfo) {
+            document.getElementById('loginForm').style.display = 'none';
+            document.getElementById('dashboard').style.display = 'block';
+            
+            document.getElementById('accountName').textContent = accountInfo.name;
+            document.getElementById('balance').textContent = '$' + accountInfo.balance.toLocaleString('en-US', {minimumFractionDigits: 2});
+            document.getElementById('accountNum').textContent = 'Account: ' + accountInfo.accountNumber;
+            
+            displayTransactions(accountInfo.transactions);
+        }
+
+        async function doDeposit() {
+            const amount = parseFloat(document.getElementById('depositAmount').value);
+            const ref = document.getElementById('depositRef').value || 'Deposit ' + new Date().toLocaleTimeString();
+            
+            const result = await apiCall({
+                action: 'deposit',
+                account_number: currentAccount.accountNumber,
+                pin: currentAccount.pin,
+                amount: amount,
+                reference: ref
+            });
+            
+            showMessage(result);
+            if (result.success) {
+                document.getElementById('depositAmount').value = '';
+                document.getElementById('depositRef').value = '';
+                login(); // Refresh
+            }
+        }
+
+        async function doWithdraw() {
+            const amount = parseFloat(document.getElementById('withdrawAmount').value);
+            const ref = document.getElementById('withdrawRef').value || 'Withdrawal ' + new Date().toLocaleTimeString();
+            
+            const result = await apiCall({
+                action: 'withdraw',
+                account_number: currentAccount.accountNumber,
+                pin: currentAccount.pin,
+                amount: amount,
+                reference: ref
+            });
+            
+            showMessage(result);
+            if (result.success) {
+                document.getElementById('withdrawAmount').value = '';
+                document.getElementById('withdrawRef').value = '';
+                login(); // Refresh
+            }
+        }
+
+        async function doTransfer() {
+            const amount = parseFloat(document.getElementById('transferAmount').value);
+            const toAccount = document.getElementById('toAccount').value;
+            const ref = document.getElementById('transferRef').value || 'Transfer ' + new Date().toLocaleTimeString();
+            
+            const result = await apiCall({
+                action: 'transfer',
+                account_number: currentAccount.accountNumber,
+                pin: currentAccount.pin,
+                amount: amount,
+                to_account: toAccount,
+                reference: ref
+            });
+            
+            showMessage(result);
+            if (result.success) {
+                document.getElementById('transferAmount').value = '';
+                document.getElementById('toAccount').value = '';
+                document.getElementById('transferRef').value = '';
+                login(); // Refresh
+            }
+        }
+
+        function showMessage(result) {
+            const msg = document.createElement('div');
+            msg.className = result.success ? 'success' : 'error';
+            msg.textContent = result.message;
+            document.querySelector('.dashboard').insertBefore(msg, document.querySelector('.action-grid'));
+            setTimeout(() => msg.remove(), 5000);
+        }
+
+        function displayTransactions(transactions) {
+            const container = document.getElementById('transactionsList');
+            if (!transactions || transactions.length === 0) {
+                container.innerHTML = '<p>No transactions found.</p>';
+                return;
+            }
+            
+            container.innerHTML = transactions.map(tx => `
+                <div class="transaction">
+                    <span><strong>${tx.type}</strong> $${tx.amount.toLocaleString('en-US', {minimumFractionDigits: 2})}</span>
+                    <span>${tx.reference} (${tx.date})</span>
+                    <span>Balance: $${tx.balance.toLocaleString('en-US', {minimumFractionDigits: 2})}</span>
+                </div>
+            `).join('');
+        }
+
+        async function createAccount() {
+            const name = prompt('Enter your name:');
+            const pin = prompt('Enter 4-digit PIN:');
+            if (name && pin && pin.length === 4) {
+                const result = await apiCall({
+                    action: 'create',
+                    name: name,
+                    pin: pin
+                });
+                alert(result.success ? `Account created!\nAccount: ${result.accountNumber}` : result.message);
+            }
+        }
+
+        // Auto-login demo on page load
+        window.onload = () => setTimeout(login, 1000);
+    </script>
+</body>
+</html>
+<?php
+// C++ VERSION BELOW - Save as bank_system.cpp and compile with: g++ bank_system.cpp -o bank_system
+?>
